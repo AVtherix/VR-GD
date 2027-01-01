@@ -1,0 +1,19 @@
+{
+    "geode": "6.1.0",
+    "gd": {
+        "android": "2.2091"
+    },
+    "id": "avtherix.cardboard-vr",
+    "name": "Cardboard VR Theater",
+    "version": "v1.0.0",
+    "developer": "AVtherix",
+    "description": "Curved VR theater screen with white-dot gaze controls, editor tools, Platformer controller mode, and toggleable motion jump.",
+    "settings": {
+        "motion-jump": {
+            "type": "bool",
+            "name": "Motion Jump",
+            "description": "Jump in Classic levels by lifting the phone up instead of pressing the headset button.",
+            "default": false
+        }
+    }
+}

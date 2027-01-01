@@ -5,11 +5,15 @@
 using namespace geode::prelude;
 
 namespace {
-    // Curved screen angular span (radians)
     constexpr float kScreenHalfYaw = 0.62f;
     constexpr float kScreenHalfPitch = 0.36f;
-    // 0.15 deg deadzone in editor so blocks don't slip on click
     constexpr float kEditorDeadzoneRad = 0.002618f;
+
+    void callEditorMode(EditorUI* ui, int tag) {
+        auto* dummy = CCNode::create();
+        dummy->setTag(tag);
+        ui->toggleMode(dummy);
+    }
 }
 
 GazeInput::GazeInput() {
@@ -138,11 +142,11 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
         }
         if (auto* editor = LevelEditorLayer::get()) {
             if (auto* ui = editor->m_editorUI) {
-                if (id == "build") ui->toggleMode(1, true);
-                else if (id == "edit") ui->toggleMode(2, true);
-                else if (id == "delete") ui->toggleMode(3, true);
+                if (id == "build") callEditorMode(ui, 2);
+                else if (id == "edit") callEditorMode(ui, 3);
+                else if (id == "delete") callEditorMode(ui, 1);
                 else if (id == "swipe") ui->toggleSwipe(nullptr);
-                else if (id == "rotate") ui->rotateObjects(ui->getSelectedObjects(), 90.0f, {0.0f, 0.0f});
+                else if (id == "rotate") ui->rotateObjects(ui->getSelectedObjects(), 90.0f, {0.0f, 0.0f}, false);
                 else if (id == "zoom_in") ui->zoomIn(nullptr);
                 else if (id == "zoom_out") ui->zoomOut(nullptr);
                 else if (id == "playtest") ui->onPlaytest(nullptr);

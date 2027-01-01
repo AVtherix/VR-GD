@@ -1,14 +1,17 @@
 #include "gaze_input.hpp"
 #include "sensors.hpp"
+#include <algorithm>
 #include <cmath>
 
 using namespace geode::prelude;
 
 namespace {
-    // Exact match to stereo_renderer.cpp so hitboxes line up pixel-for-pixel
+    // Exact match to stereo_renderer.cpp so the dot clicks dead-center on every button
     constexpr float kScreenHalfYaw = 0.88f;
     constexpr float kScreenHalfPitch = 0.34f;
     constexpr float kCurveStrength = 0.10f;
+    // Small magnet padding around floating buttons so you don't have to pixel-hunt
+    constexpr float kButtonPad = 0.025f;
     constexpr float kEditorDeadzoneRad = 0.002618f;
 
     void callEditorMode(EditorUI* ui, int tag) {
@@ -66,20 +69,20 @@ GazeHit GazeInput::raycast(float yaw, float pitch, const std::vector<FloatingBut
 
     for (size_t i = 0; i < buttons.size(); ++i) {
         const auto& b = buttons[i];
-        if (std::fabs(yaw - b.yaw) <= b.halfW && std::fabs(pitch - b.pitch) <= b.halfH) {
+        if (std::fabs(yaw - b.yaw) <= (b.halfW + kButtonPad) &&
+            std::fabs(pitch - b.pitch) <= (b.halfH + kButtonPad)) {
             hit.buttonIndex = static_cast<int>(i);
             m_hovering = true;
             return hit;
         }
     }
 
-    float nx = yaw / kScreenHalfYaw;
+    float nx = std::clamp(yaw / kScreenHalfYaw, -1.0f, 1.0f);
     float curvedHalfPitch = kScreenHalfPitch * (1.0f - kCurveStrength * nx * nx);
     if (std::fabs(yaw) <= kScreenHalfYaw && std::fabs(pitch) <= curvedHalfPitch) {
         hit.onScreen = true;
-        hit.u = (yaw + kScreenHalfYaw) / (2.0f * kScreenHalfYaw);
-        // Cocos2d-x y=0 is bottom, matching shader v=0 at bottom
-        hit.v = (pitch + curvedHalfPitch) / (2.0f * curvedHalfPitch);
+        hit.u = std::clamp((yaw + kScreenHalfYaw) / (2.0f * kScreenHalfYaw), 0.0f, 1.0f);
+        hit.v = std::clamp((pitch + curvedHalfPitch) / (2.0f * curvedHalfPitch), 0.0f, 1.0f);
         m_hovering = true;
         return hit;
     }
@@ -131,6 +134,12 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
     auto mode = detectSceneMode();
     auto buttons = buildButtons(mode);
     auto hit = raycast(yaw, pitch, buttons);
+
+    // Clicking empty space outside the screen and buttons shifts the theater screen here
+    if (hit.buttonIndex < 0 && !hit.onScreen) {
+        VrSensors::get().recenter();
+        return;
+    }
 
     if (hit.buttonIndex >= 0) {
         const auto& id = buttons[hit.buttonIndex].id;

@@ -4,6 +4,7 @@
 #include <array>
 
 struct HeadPose {
+    // Unit quaternion (x, y, z, w) representing head orientation
     std::array<float, 4> quat{0.0f, 0.0f, 0.0f, 1.0f};
     float yaw = 0.0f;
     float pitch = 0.0f;
@@ -35,6 +36,7 @@ private:
 
     HeadPose m_pose;
     float m_yawOffset = 0.0f;
+    float m_pitchOffset = 0.0f;
 
     float m_gravityUp = 9.81f;
     bool m_motionJumping = false;

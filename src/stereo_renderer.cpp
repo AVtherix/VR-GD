@@ -46,9 +46,9 @@ namespace {
 
             vec3 color = vec3(0.02, 0.02, 0.03);
 
-            const float halfYaw = 0.62;
-            const float halfPitch = 0.36;
-            float curveAdjust = 1.0 - 0.14 * (rayYaw / halfYaw) * (rayYaw / halfYaw);
+            const float halfYaw = 0.68;
+            const float halfPitch = 0.40;
+            float curveAdjust = 1.0 - 0.12 * (rayYaw / halfYaw) * (rayYaw / halfYaw);
             if (abs(rayYaw) <= halfYaw && abs(rayPitch) <= halfPitch * curveAdjust) {
                 float u = (rayYaw + halfYaw) / (2.0 * halfYaw);
                 float v = (rayPitch + halfPitch * curveAdjust) / (2.0 * halfPitch * curveAdjust);
@@ -80,8 +80,11 @@ namespace {
         return sh;
     }
 
-    bool g_didInitialRecenter = false;
-    int g_warmupFrames = 0;
+    GLuint g_screenTex = 0;
+    int g_texW = 0;
+    int g_texH = 0;
+    bool g_hasBaseYaw = false;
+    float g_baseYaw = 0.0f;
 }
 
 StereoRenderer& StereoRenderer::get() {
@@ -111,12 +114,6 @@ void StereoRenderer::compileShaders() {
 
 void StereoRenderer::ensureInitialized() {
     if (m_initialized) return;
-    auto winSize = CCDirector::sharedDirector()->getWinSize();
-    int w = std::max(320, static_cast<int>(winSize.width + 0.5f));
-    int h = std::max(240, static_cast<int>(winSize.height + 0.5f));
-
-    m_capture = CCRenderTexture::create(w, h, kCCTexture2DPixelFormat_RGBA8888);
-    m_capture->retain();
     compileShaders();
     m_initialized = true;
 }
@@ -126,50 +123,65 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     m_inRender = true;
     ensureInitialized();
 
-    GLint prevFbo = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-    GLint prevViewport[4] = {0, 0, 0, 0};
-    glGetIntegerv(GL_VIEWPORT, prevViewport);
-
     auto mode = GazeInput::get().detectSceneMode();
     bool isClassic = (mode == VrSceneMode::ClassicPlay);
     VrSensors::get().poll(GazeInput::get().isMotionJumpEnabled(), isClassic);
-
-    if (!g_didInitialRecenter && ++g_warmupFrames >= 5) {
-        VrSensors::get().recenter();
-        g_didInitialRecenter = true;
-    }
-
     GazeInput::get().updateMotionJump(isClassic);
 
     auto pose = VrSensors::get().pose();
-    auto buttons = GazeInput::get().buildButtons(mode);
-    GazeInput::get().raycast(pose.yaw, 0.0f, buttons);
+    if (!g_hasBaseYaw) {
+        g_baseYaw = pose.yaw;
+        g_hasBaseYaw = true;
+    }
+    float viewYaw = pose.yaw - g_baseYaw;
+    if (viewYaw > 3.14159265f) viewYaw -= 6.2831853f;
+    if (viewYaw < -3.14159265f) viewYaw += 6.2831853f;
+    // Clamp horizontal turn so the screen never disappears completely behind you
+    viewYaw = std::max(-0.55f, std::min(0.55f, viewYaw));
 
-    m_capture->beginWithClear(0.0f, 0.0f, 0.0f, 1.0f);
-    scene->visit();
-    m_capture->end();
+    auto buttons = GazeInput::get().buildButtons(mode);
+    GazeInput::get().raycast(viewYaw, 0.0f, buttons);
 
     auto frameSize = CCEGLView::sharedOpenGLView()->getFrameSize();
-    int fullW = static_cast<int>(frameSize.width);
-    int fullH = static_cast<int>(frameSize.height);
+    int fullW = std::max(2, static_cast<int>(frameSize.width));
+    int fullH = std::max(2, static_cast<int>(frameSize.height));
     int halfW = fullW / 2;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+    if (!g_screenTex || g_texW != fullW || g_texH != fullH) {
+        if (g_screenTex) glDeleteTextures(1, &g_screenTex);
+        glGenTextures(1, &g_screenTex);
+        glBindTexture(GL_TEXTURE_2D, g_screenTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fullW, fullH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        g_texW = fullW;
+        g_texH = fullH;
+    }
+
+    // 1. Let GD draw normally onto the full framebuffer
+    glViewport(0, 0, fullW, fullH);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    scene->visit();
+
+    // 2. Snapshot that exact full-screen GD frame into g_screenTex
+    glBindTexture(GL_TEXTURE_2D, g_screenTex);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, fullW, fullH);
+
+    // 3. Draw the curved VR theater screen side-by-side over the display
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glUseProgram(m_program);
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, m_capture->getSprite()->getTexture()->getName());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
+    glBindTexture(GL_TEXTURE_2D, g_screenTex);
     glUniform1i(m_uTex, 0);
-    glUniform2f(m_uHeadAngles, pose.yaw, 0.0f);
+    glUniform2f(m_uHeadAngles, viewYaw, 0.0f);
     glUniform1f(m_uReticleScale, GazeInput::get().isHoveringTarget() ? 1.4f : 1.0f);
 
     std::array<float, 32> btnRects{};
@@ -214,6 +226,6 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     glUniform1f(m_uEyeOffset, 0.025f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+    glViewport(0, 0, fullW, fullH);
     m_inRender = false;
 }

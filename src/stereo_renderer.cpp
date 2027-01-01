@@ -2,6 +2,7 @@
 #include "gaze_input.hpp"
 #include "sensors.hpp"
 #include <GLES2/gl2.h>
+#include <algorithm>
 #include <array>
 
 using namespace geode::prelude;
@@ -83,8 +84,8 @@ namespace {
     GLuint g_screenTex = 0;
     int g_texW = 0;
     int g_texH = 0;
-    bool g_hasBaseYaw = false;
-    float g_baseYaw = 0.0f;
+    int g_warmupFrames = 0;
+    bool g_didRecenter = false;
 }
 
 StereoRenderer& StereoRenderer::get() {
@@ -123,7 +124,6 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     m_inRender = true;
     ensureInitialized();
 
-    // Save Cocos2d-x GL state so the next frame draws normally
     GLint prevProgram = 0;
     GLint prevActiveTex = GL_TEXTURE0;
     GLint prevTex = 0;
@@ -141,20 +141,17 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     auto mode = GazeInput::get().detectSceneMode();
     bool isClassic = (mode == VrSceneMode::ClassicPlay);
     VrSensors::get().poll(GazeInput::get().isMotionJumpEnabled(), isClassic);
+
+    if (!g_didRecenter && ++g_warmupFrames >= 8) {
+        VrSensors::get().recenter();
+        g_didRecenter = true;
+    }
+
     GazeInput::get().updateMotionJump(isClassic);
 
     auto pose = VrSensors::get().pose();
-    if (!g_hasBaseYaw) {
-        g_baseYaw = pose.yaw;
-        g_hasBaseYaw = true;
-    }
-    float viewYaw = pose.yaw - g_baseYaw;
-    if (viewYaw > 3.14159265f) viewYaw -= 6.2831853f;
-    if (viewYaw < -3.14159265f) viewYaw += 6.2831853f;
-    viewYaw = std::max(-0.55f, std::min(0.55f, viewYaw));
-
     auto buttons = GazeInput::get().buildButtons(mode);
-    GazeInput::get().raycast(viewYaw, 0.0f, buttons);
+    GazeInput::get().raycast(pose.yaw, pose.pitch, buttons);
 
     auto frameSize = CCEGLView::sharedOpenGLView()->getFrameSize();
     int fullW = std::max(2, static_cast<int>(frameSize.width));
@@ -175,11 +172,9 @@ void StereoRenderer::renderFrame(CCScene* scene) {
         g_texH = fullH;
     }
 
-    // Copy the finished frame from CCDirector::drawScene()
     glBindTexture(GL_TEXTURE_2D, g_screenTex);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, fullW, fullH);
 
-    // Draw curved VR theater screen side-by-side
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
@@ -189,7 +184,7 @@ void StereoRenderer::renderFrame(CCScene* scene) {
 
     glUseProgram(m_program);
     glUniform1i(m_uTex, 0);
-    glUniform2f(m_uHeadAngles, viewYaw, 0.0f);
+    glUniform2f(m_uHeadAngles, pose.yaw, pose.pitch);
     glUniform1f(m_uReticleScale, GazeInput::get().isHoveringTarget() ? 1.4f : 1.0f);
 
     std::array<float, 32> btnRects{};
@@ -234,7 +229,6 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     glUniform1f(m_uEyeOffset, 0.025f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-    // Restore Cocos2d-x GL state completely
     glBindBuffer(GL_ARRAY_BUFFER, prevArrayBuf);
     glBindTexture(GL_TEXTURE_2D, prevTex);
     glActiveTexture(prevActiveTex);

@@ -31,7 +31,7 @@ namespace {
 
         vec2 barrelDistort(vec2 p) {
             float r2 = dot(p, p);
-            return p * (1.0 + 0.22 * r2 + 0.06 * r2 * r2);
+            return p * (1.0 + 0.16 * r2 + 0.04 * r2 * r2);
         }
 
         void main() {
@@ -42,14 +42,16 @@ namespace {
                 return;
             }
 
-            float rayYaw = u_headAngles.x + warped.x * 0.78 + u_eyeOffset;
-            float rayPitch = u_headAngles.y + warped.y * 0.52;
+            // Wide landscape FOV so the screen never looks squished up close
+            float rayYaw = u_headAngles.x + warped.x * 1.05 + u_eyeOffset;
+            float rayPitch = u_headAngles.y + warped.y * 0.54;
 
             vec3 color = vec3(0.02, 0.02, 0.03);
 
-            const float halfYaw = 0.68;
-            const float halfPitch = 0.40;
-            float curveAdjust = 1.0 - 0.12 * (rayYaw / halfYaw) * (rayYaw / halfYaw);
+            const float halfYaw = 0.88;
+            const float halfPitch = 0.34;
+            float nx = rayYaw / halfYaw;
+            float curveAdjust = 1.0 - 0.10 * nx * nx;
             if (abs(rayYaw) <= halfYaw && abs(rayPitch) <= halfPitch * curveAdjust) {
                 float u = (rayYaw + halfYaw) / (2.0 * halfYaw);
                 float v = (rayPitch + halfPitch * curveAdjust) / (2.0 * halfPitch * curveAdjust);

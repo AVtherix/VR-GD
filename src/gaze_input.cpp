@@ -12,6 +12,12 @@ namespace {
     constexpr float kButtonPad = 0.03f;
     constexpr float kEditorDeadzoneRad = 0.002618f;
 
+    PauseLayer* getActivePauseLayer() {
+        auto* scene = CCDirector::sharedDirector()->getRunningScene();
+        if (!scene) return nullptr;
+        return scene->getChildByType<PauseLayer>(0);
+    }
+
     void callEditorMode(EditorUI* ui, int tag) {
         auto* dummy = CCNode::create();
         dummy->setTag(tag);
@@ -43,6 +49,10 @@ GazeInput& GazeInput::get() {
 }
 
 VrSceneMode GazeInput::detectSceneMode() const {
+    // PauseLayer sits inside the running CCScene while PlayLayer::get() is still active
+    if (getActivePauseLayer()) {
+        return VrSceneMode::Menu;
+    }
     if (auto* play = PlayLayer::get()) {
         if (play->m_level && play->m_level->isPlatformer()) {
             return VrSceneMode::PlatformerPlay;
@@ -58,8 +68,11 @@ VrSceneMode GazeInput::detectSceneMode() const {
 std::vector<FloatingButton> GazeInput::buildButtons(VrSceneMode mode) const {
     std::vector<FloatingButton> out;
     if (mode == VrSceneMode::Menu) {
-        // Big easy Back arrow button right under the screen
-        out.push_back({"back", "BACK", 0.0f, -0.44f, 0.14f, 0.055f, false});
+        if (getActivePauseLayer()) {
+            out.push_back({"resume", "RESUME", 0.0f, -0.44f, 0.14f, 0.055f, false});
+        } else {
+            out.push_back({"back", "BACK", 0.0f, -0.44f, 0.14f, 0.055f, false});
+        }
     } else if (mode == VrSceneMode::ClassicPlay) {
         out.push_back({"jump", "JUMP", -0.26f, -0.44f, 0.13f, 0.055f, m_holdingJump});
         out.push_back({
@@ -178,8 +191,13 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
             }
             return;
         }
+        if (id == "resume") {
+            if (auto* pause = getActivePauseLayer()) {
+                pause->onResume(nullptr);
+            }
+            return;
+        }
         if (id == "back") {
-            // Tap top-left back arrow spot directly
             dispatchScreenTap(0.055f, 0.915f);
             return;
         }

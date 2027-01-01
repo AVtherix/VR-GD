@@ -55,6 +55,9 @@ void VrSensors::stop() {
 
 void VrSensors::recenter() {
     m_yawOffset = wrapAngle(m_pose.yaw + m_yawOffset);
+    m_pitchOffset = std::clamp(m_pose.pitch + m_pitchOffset, -1.2f, 1.2f);
+    m_pose.yaw = 0.0f;
+    m_pose.pitch = 0.0f;
 }
 
 void VrSensors::resetMotionJump() {
@@ -95,10 +98,10 @@ void VrSensors::poll(bool motionJumpEnabled, bool isClassicLevel) {
             float fz = -(1.0f - 2.0f * (qx * qx + qy * qy));
 
             float rawYaw = std::atan2(fx, fy);
-            float pitch = std::asin(std::clamp(fz, -1.0f, 1.0f));
+            float rawPitch = std::asin(std::clamp(fz, -1.0f, 1.0f));
 
             m_pose.yaw = wrapAngle(rawYaw - m_yawOffset);
-            m_pose.pitch = pitch;
+            m_pose.pitch = std::clamp(rawPitch - m_pitchOffset, -1.35f, 1.35f);
             m_pose.roll = 0.0f;
         } else if (event.type == ASENSOR_TYPE_ACCELEROMETER && motionJumpEnabled && isClassicLevel) {
             auto [qx, qy, qz, qw] = m_pose.quat;

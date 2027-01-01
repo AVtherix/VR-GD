@@ -3,7 +3,6 @@
 #include "sensors.hpp"
 #include <GLES2/gl2.h>
 #include <array>
-#include <cstring>
 
 using namespace geode::prelude;
 
@@ -80,6 +79,9 @@ namespace {
         glCompileShader(sh);
         return sh;
     }
+
+    bool g_didInitialRecenter = false;
+    int g_warmupFrames = 0;
 }
 
 StereoRenderer& StereoRenderer::get() {
@@ -109,9 +111,9 @@ void StereoRenderer::compileShaders() {
 
 void StereoRenderer::ensureInitialized() {
     if (m_initialized) return;
-    auto winSize = CCDirector::sharedDirector()->getWinSize();
-    int w = std::max(640, static_cast<int>(winSize.width));
-    int h = std::max(360, static_cast<int>(winSize.height));
+    auto frameSize = CCEGLView::sharedOpenGLView()->getFrameSize();
+    int w = std::max(640, std::min(1920, static_cast<int>(frameSize.width)));
+    int h = std::max(360, std::min(1080, static_cast<int>(frameSize.height)));
 
     m_capture = CCRenderTexture::create(w, h, kCCTexture2DPixelFormat_RGBA8888);
     m_capture->retain();
@@ -124,16 +126,25 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     m_inRender = true;
     ensureInitialized();
 
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+
     auto mode = GazeInput::get().detectSceneMode();
     bool isClassic = (mode == VrSceneMode::ClassicPlay);
     VrSensors::get().poll(GazeInput::get().isMotionJumpEnabled(), isClassic);
+
+    if (!g_didInitialRecenter && ++g_warmupFrames >= 5) {
+        VrSensors::get().recenter();
+        g_didInitialRecenter = true;
+    }
+
     GazeInput::get().updateMotionJump(isClassic);
 
     auto pose = VrSensors::get().pose();
     auto buttons = GazeInput::get().buildButtons(mode);
-    GazeInput::get().raycast(pose.yaw, pose.pitch, buttons);
+    GazeInput::get().raycast(pose.yaw, 0.0f, buttons);
 
-    m_capture->beginWithClear(0.0f, 0.0f, 0.0f, 1.0f);
+    m_capture->beginWithClear(0.05f, 0.08f, 0.16f, 1.0f);
     scene->visit();
     m_capture->end();
 
@@ -142,14 +153,17 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     int fullH = static_cast<int>(frameSize.height);
     int halfW = fullW / 2;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
     glUseProgram(m_program);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_capture->getSprite()->getTexture()->getName());
     glUniform1i(m_uTex, 0);
-    glUniform2f(m_uHeadAngles, pose.yaw, pose.pitch);
+    // Keep vertical pitch centered relative to landscape phone orientation
+    glUniform2f(m_uHeadAngles, pose.yaw, 0.0f);
     glUniform1f(m_uReticleScale, GazeInput::get().isHoveringTarget() ? 1.4f : 1.0f);
 
     std::array<float, 32> btnRects{};
@@ -182,6 +196,7 @@ void StereoRenderer::renderFrame(CCScene* scene) {
         -1.0f,  1.0f,
          1.0f,  1.0f
     };
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, kQuad);
 

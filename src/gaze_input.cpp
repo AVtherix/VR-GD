@@ -5,8 +5,10 @@
 using namespace geode::prelude;
 
 namespace {
-    constexpr float kScreenHalfYaw = 0.62f;
-    constexpr float kScreenHalfPitch = 0.36f;
+    // Exact match to stereo_renderer.cpp so hitboxes line up pixel-for-pixel
+    constexpr float kScreenHalfYaw = 0.88f;
+    constexpr float kScreenHalfPitch = 0.34f;
+    constexpr float kCurveStrength = 0.10f;
     constexpr float kEditorDeadzoneRad = 0.002618f;
 
     void callEditorMode(EditorUI* ui, int tag) {
@@ -41,19 +43,19 @@ VrSceneMode GazeInput::detectSceneMode() const {
 std::vector<FloatingButton> GazeInput::buildButtons(VrSceneMode mode) const {
     std::vector<FloatingButton> out;
     if (mode == VrSceneMode::ClassicPlay) {
-        out.push_back({"jump", "JUMP", -0.14f, -0.46f, 0.12f, 0.05f, m_holdingJump});
+        out.push_back({"jump", "JUMP", -0.18f, -0.44f, 0.14f, 0.055f, m_holdingJump});
         out.push_back({
             "motion_toggle",
             m_motionJumpEnabled ? "MOTION: ON" : "MOTION: OFF",
-            0.14f, -0.46f, 0.13f, 0.05f, m_motionJumpEnabled
+            0.18f, -0.44f, 0.15f, 0.055f, m_motionJumpEnabled
         });
     } else if (mode == VrSceneMode::Editor) {
         const char* ids[] = {"build", "edit", "delete", "swipe", "rotate", "zoom_in", "zoom_out", "playtest"};
         const char* labels[] = {"BUILD", "EDIT", "DEL", "SWIPE", "ROT", "Z+", "Z-", "TEST"};
         constexpr int kCount = 8;
         for (int i = 0; i < kCount; ++i) {
-            float yaw = -0.49f + i * 0.14f;
-            out.push_back({ids[i], labels[i], yaw, -0.46f, 0.062f, 0.042f, false});
+            float yaw = -0.63f + i * 0.18f;
+            out.push_back({ids[i], labels[i], yaw, -0.44f, 0.08f, 0.045f, false});
         }
     }
     return out;
@@ -71,10 +73,13 @@ GazeHit GazeInput::raycast(float yaw, float pitch, const std::vector<FloatingBut
         }
     }
 
-    if (std::fabs(yaw) <= kScreenHalfYaw && std::fabs(pitch) <= kScreenHalfPitch) {
+    float nx = yaw / kScreenHalfYaw;
+    float curvedHalfPitch = kScreenHalfPitch * (1.0f - kCurveStrength * nx * nx);
+    if (std::fabs(yaw) <= kScreenHalfYaw && std::fabs(pitch) <= curvedHalfPitch) {
         hit.onScreen = true;
         hit.u = (yaw + kScreenHalfYaw) / (2.0f * kScreenHalfYaw);
-        hit.v = 1.0f - (pitch + kScreenHalfPitch) / (2.0f * kScreenHalfPitch);
+        // Cocos2d-x y=0 is bottom, matching shader v=0 at bottom
+        hit.v = (pitch + curvedHalfPitch) / (2.0f * curvedHalfPitch);
         m_hovering = true;
         return hit;
     }
@@ -165,7 +170,7 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
 
     if (hit.onScreen) {
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        CCPoint pt{hit.u * winSize.width, (1.0f - hit.v) * winSize.height};
+        CCPoint pt{hit.u * winSize.width, hit.v * winSize.height};
         m_lastYaw = yaw;
         m_lastPitch = pitch;
         m_draggingScreen = true;
@@ -198,7 +203,7 @@ void GazeInput::onTriggerMove(float yaw, float pitch) {
     if (!hit.onScreen) return;
 
     auto winSize = CCDirector::sharedDirector()->getWinSize();
-    CCPoint pt{hit.u * winSize.width, (1.0f - hit.v) * winSize.height};
+    CCPoint pt{hit.u * winSize.width, hit.v * winSize.height};
     m_fakeTouch->setTouchInfo(0, pt.x, pt.y);
     CCSet set;
     set.addObject(m_fakeTouch);

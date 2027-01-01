@@ -1,11 +1,11 @@
 {
     "geode": "6.1.0",
+    "version": "1.0.1",
     "gd": {
         "android": "2.2091"
     },
     "id": "avtherix.cardboard-vr",
     "name": "Cardboard VR Theater",
-    "version": "v1.0.0",
     "developer": "AVtherix",
     "description": "Curved VR theater screen with white-dot gaze controls, editor tools, Platformer controller mode, and toggleable motion jump.",
     "settings": {

@@ -123,6 +123,21 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     m_inRender = true;
     ensureInitialized();
 
+    // Save Cocos2d-x GL state so the next frame draws normally
+    GLint prevProgram = 0;
+    GLint prevActiveTex = GL_TEXTURE0;
+    GLint prevTex = 0;
+    GLint prevArrayBuf = 0;
+    GLint prevViewport[4] = {0, 0, 0, 0};
+    GLboolean prevBlend = glIsEnabled(GL_BLEND);
+    GLboolean prevDepth = glIsEnabled(GL_DEPTH_TEST);
+    GLboolean prevScissor = glIsEnabled(GL_SCISSOR_TEST);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProgram);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActiveTex);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prevArrayBuf);
+    glGetIntegerv(GL_VIEWPORT, prevViewport);
+
     auto mode = GazeInput::get().detectSceneMode();
     bool isClassic = (mode == VrSceneMode::ClassicPlay);
     VrSensors::get().poll(GazeInput::get().isMotionJumpEnabled(), isClassic);
@@ -136,7 +151,6 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     float viewYaw = pose.yaw - g_baseYaw;
     if (viewYaw > 3.14159265f) viewYaw -= 6.2831853f;
     if (viewYaw < -3.14159265f) viewYaw += 6.2831853f;
-    // Clamp horizontal turn so the screen never disappears completely behind you
     viewYaw = std::max(-0.55f, std::min(0.55f, viewYaw));
 
     auto buttons = GazeInput::get().buildButtons(mode);
@@ -147,6 +161,7 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     int fullH = std::max(2, static_cast<int>(frameSize.height));
     int halfW = fullW / 2;
 
+    glActiveTexture(GL_TEXTURE0);
     if (!g_screenTex || g_texW != fullW || g_texH != fullH) {
         if (g_screenTex) glDeleteTextures(1, &g_screenTex);
         glGenTextures(1, &g_screenTex);
@@ -160,26 +175,19 @@ void StereoRenderer::renderFrame(CCScene* scene) {
         g_texH = fullH;
     }
 
-    // 1. Let GD draw normally onto the full framebuffer
-    glViewport(0, 0, fullW, fullH);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    scene->visit();
-
-    // 2. Snapshot that exact full-screen GD frame into g_screenTex
+    // Copy the finished frame from CCDirector::drawScene()
     glBindTexture(GL_TEXTURE_2D, g_screenTex);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, fullW, fullH);
 
-    // 3. Draw the curved VR theater screen side-by-side over the display
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    // Draw curved VR theater screen side-by-side
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
-    glUseProgram(m_program);
+    glViewport(0, 0, fullW, fullH);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, g_screenTex);
+    glUseProgram(m_program);
     glUniform1i(m_uTex, 0);
     glUniform2f(m_uHeadAngles, viewYaw, 0.0f);
     glUniform1f(m_uReticleScale, GazeInput::get().isHoveringTarget() ? 1.4f : 1.0f);
@@ -226,6 +234,15 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     glUniform1f(m_uEyeOffset, 0.025f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-    glViewport(0, 0, fullW, fullH);
+    // Restore Cocos2d-x GL state completely
+    glBindBuffer(GL_ARRAY_BUFFER, prevArrayBuf);
+    glBindTexture(GL_TEXTURE_2D, prevTex);
+    glActiveTexture(prevActiveTex);
+    glUseProgram(prevProgram);
+    if (prevBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (prevDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (prevScissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+
     m_inRender = false;
 }

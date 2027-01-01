@@ -24,7 +24,7 @@ VrSensors& VrSensors::get() {
 void VrSensors::start() {
     if (m_queue) return;
 
-    m_manager = ASensorManager_getInstanceForPackage("com.robtopx.geometryjump");
+    m_manager = ASensorManager_getInstance();
     if (!m_manager) return;
 
     ALooper* looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
@@ -48,7 +48,7 @@ void VrSensors::stop() {
     if (!m_queue || !m_manager) return;
     if (m_rotSensor) ASensorEventQueue_disableSensor(m_queue, m_rotSensor);
     if (m_accelSensor) ASensorEventQueue_disableSensor(m_queue, m_accelSensor);
-    ASensorManager_destroyEventQueue(m_queue);
+    ASensorManager_destroyEventQueue(m_manager, m_queue);
     m_queue = nullptr;
 }
 

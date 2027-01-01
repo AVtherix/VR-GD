@@ -13,12 +13,10 @@ namespace {
 
 class $modify(VrDirector, CCDirector) {
     void drawScene() {
-        auto* scene = this->getRunningScene();
-        if (!scene) {
-            CCDirector::drawScene();
-            return;
+        CCDirector::drawScene();
+        if (auto* scene = this->getRunningScene()) {
+            StereoRenderer::get().renderFrame(scene);
         }
-        StereoRenderer::get().renderFrame(scene);
     }
 };
 

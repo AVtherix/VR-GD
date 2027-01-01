@@ -6,18 +6,30 @@
 using namespace geode::prelude;
 
 namespace {
-    // Exact match to stereo_renderer.cpp so the dot clicks dead-center on every button
     constexpr float kScreenHalfYaw = 0.88f;
     constexpr float kScreenHalfPitch = 0.34f;
     constexpr float kCurveStrength = 0.10f;
-    // Small magnet padding around floating buttons so you don't have to pixel-hunt
-    constexpr float kButtonPad = 0.025f;
+    constexpr float kButtonPad = 0.03f;
     constexpr float kEditorDeadzoneRad = 0.002618f;
 
     void callEditorMode(EditorUI* ui, int tag) {
         auto* dummy = CCNode::create();
         dummy->setTag(tag);
         ui->toggleMode(dummy);
+    }
+
+    void dispatchScreenTap(float u, float v) {
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+        // CCTouch::setTouchInfo uses UI coordinates: y = 0 at top, winSize.height at bottom
+        CCPoint pt{u * winSize.width, (1.0f - v) * winSize.height};
+        auto* touch = new CCTouch();
+        touch->autorelease();
+        touch->setTouchInfo(0, pt.x, pt.y);
+        CCSet set;
+        set.addObject(touch);
+        auto* dispatcher = CCDirector::sharedDirector()->getTouchDispatcher();
+        dispatcher->touchesBegan(&set, nullptr);
+        dispatcher->touchesEnded(&set, nullptr);
     }
 }
 
@@ -45,13 +57,19 @@ VrSceneMode GazeInput::detectSceneMode() const {
 
 std::vector<FloatingButton> GazeInput::buildButtons(VrSceneMode mode) const {
     std::vector<FloatingButton> out;
-    if (mode == VrSceneMode::ClassicPlay) {
-        out.push_back({"jump", "JUMP", -0.18f, -0.44f, 0.14f, 0.055f, m_holdingJump});
+    if (mode == VrSceneMode::Menu) {
+        // Big easy Back arrow button right under the screen
+        out.push_back({"back", "BACK", 0.0f, -0.44f, 0.14f, 0.055f, false});
+    } else if (mode == VrSceneMode::ClassicPlay) {
+        out.push_back({"jump", "JUMP", -0.26f, -0.44f, 0.13f, 0.055f, m_holdingJump});
         out.push_back({
             "motion_toggle",
             m_motionJumpEnabled ? "MOTION: ON" : "MOTION: OFF",
-            0.18f, -0.44f, 0.15f, 0.055f, m_motionJumpEnabled
+            0.02f, -0.44f, 0.13f, 0.055f, m_motionJumpEnabled
         });
+        out.push_back({"pause", "PAUSE", 0.30f, -0.44f, 0.12f, 0.055f, false});
+    } else if (mode == VrSceneMode::PlatformerPlay) {
+        out.push_back({"pause", "PAUSE", 0.0f, -0.44f, 0.14f, 0.055f, false});
     } else if (mode == VrSceneMode::Editor) {
         const char* ids[] = {"build", "edit", "delete", "swipe", "rotate", "zoom_in", "zoom_out", "playtest"};
         const char* labels[] = {"BUILD", "EDIT", "DEL", "SWIPE", "ROT", "Z+", "Z-", "TEST"};
@@ -135,7 +153,7 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
     auto buttons = buildButtons(mode);
     auto hit = raycast(yaw, pitch, buttons);
 
-    // Clicking empty space outside the screen and buttons shifts the theater screen here
+    // Empty space outside screen and floating buttons shifts the VR screen here
     if (hit.buttonIndex < 0 && !hit.onScreen) {
         VrSensors::get().recenter();
         return;
@@ -154,6 +172,17 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
             toggleMotionJump();
             return;
         }
+        if (id == "pause") {
+            if (auto* play = PlayLayer::get()) {
+                play->pauseGame(false);
+            }
+            return;
+        }
+        if (id == "back") {
+            // Tap top-left back arrow spot directly
+            dispatchScreenTap(0.055f, 0.915f);
+            return;
+        }
         if (auto* editor = LevelEditorLayer::get()) {
             if (auto* ui = editor->m_editorUI) {
                 if (id == "build") callEditorMode(ui, 2);
@@ -169,7 +198,9 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
         return;
     }
 
-    if (mode == VrSceneMode::ClassicPlay && hit.onScreen) {
+    // In ClassicPlay, reserve top-right corner for GD's native Pause button
+    bool inPauseCorner = (mode == VrSceneMode::ClassicPlay && hit.u > 0.84f && hit.v > 0.80f);
+    if (mode == VrSceneMode::ClassicPlay && hit.onScreen && !inPauseCorner) {
         if (auto* play = PlayLayer::get()) {
             play->handleButton(true, 1, true);
             m_holdingJump = true;
@@ -179,7 +210,7 @@ void GazeInput::onTriggerDown(float yaw, float pitch) {
 
     if (hit.onScreen) {
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        CCPoint pt{hit.u * winSize.width, hit.v * winSize.height};
+        CCPoint pt{hit.u * winSize.width, (1.0f - hit.v) * winSize.height};
         m_lastYaw = yaw;
         m_lastPitch = pitch;
         m_draggingScreen = true;
@@ -212,7 +243,7 @@ void GazeInput::onTriggerMove(float yaw, float pitch) {
     if (!hit.onScreen) return;
 
     auto winSize = CCDirector::sharedDirector()->getWinSize();
-    CCPoint pt{hit.u * winSize.width, hit.v * winSize.height};
+    CCPoint pt{hit.u * winSize.width, (1.0f - hit.v) * winSize.height};
     m_fakeTouch->setTouchInfo(0, pt.x, pt.y);
     CCSet set;
     set.addObject(m_fakeTouch);

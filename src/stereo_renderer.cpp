@@ -111,9 +111,9 @@ void StereoRenderer::compileShaders() {
 
 void StereoRenderer::ensureInitialized() {
     if (m_initialized) return;
-    auto frameSize = CCEGLView::sharedOpenGLView()->getFrameSize();
-    int w = std::max(640, std::min(1920, static_cast<int>(frameSize.width)));
-    int h = std::max(360, std::min(1080, static_cast<int>(frameSize.height)));
+    auto winSize = CCDirector::sharedDirector()->getWinSize();
+    int w = std::max(320, static_cast<int>(winSize.width + 0.5f));
+    int h = std::max(240, static_cast<int>(winSize.height + 0.5f));
 
     m_capture = CCRenderTexture::create(w, h, kCCTexture2DPixelFormat_RGBA8888);
     m_capture->retain();
@@ -128,6 +128,8 @@ void StereoRenderer::renderFrame(CCScene* scene) {
 
     GLint prevFbo = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    GLint prevViewport[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, prevViewport);
 
     auto mode = GazeInput::get().detectSceneMode();
     bool isClassic = (mode == VrSceneMode::ClassicPlay);
@@ -144,7 +146,7 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     auto buttons = GazeInput::get().buildButtons(mode);
     GazeInput::get().raycast(pose.yaw, 0.0f, buttons);
 
-    m_capture->beginWithClear(0.05f, 0.08f, 0.16f, 1.0f);
+    m_capture->beginWithClear(0.0f, 0.0f, 0.0f, 1.0f);
     scene->visit();
     m_capture->end();
 
@@ -161,8 +163,12 @@ void StereoRenderer::renderFrame(CCScene* scene) {
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_capture->getSprite()->getTexture()->getName());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
     glUniform1i(m_uTex, 0);
-    // Keep vertical pitch centered relative to landscape phone orientation
     glUniform2f(m_uHeadAngles, pose.yaw, 0.0f);
     glUniform1f(m_uReticleScale, GazeInput::get().isHoveringTarget() ? 1.4f : 1.0f);
 
@@ -208,6 +214,6 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     glUniform1f(m_uEyeOffset, 0.025f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-    glViewport(0, 0, fullW, fullH);
+    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
     m_inRender = false;
 }

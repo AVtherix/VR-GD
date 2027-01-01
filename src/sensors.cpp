@@ -1,5 +1,6 @@
 #include "sensors.hpp"
 #include <android/looper.h>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -89,11 +90,19 @@ void VrSensors::poll(bool motionJumpEnabled, bool isClassicLevel) {
             float qw = std::sqrt(std::max(0.0f, 1.0f - (qx * qx + qy * qy + qz * qz)));
             m_pose.quat = {qx, qy, qz, qw};
 
-            float rawYaw = std::atan2(2.0f * (qw * qz + qx * qy), 1.0f - 2.0f * (qy * qy + qz * qz));
-            float sinPitch = 2.0f * (qw * qy - qz * qx);
-            m_pose.pitch = std::asin(std::clamp(sinPitch, -1.0f, 1.0f));
-            m_pose.roll = std::atan2(2.0f * (qw * qx + qy * qz), 1.0f - 2.0f * (qx * qx + qy * qy));
+            // Back of the phone (device -Z) rotated into world space = where your eyes look
+            float fx = -2.0f * (qx * qz + qw * qy);
+            float fy = -2.0f * (qy * qz - qw * qx);
+            float fz = -(1.0f - 2.0f * (qx * qx + qy * qy));
+
+            // Turn left -> negative yaw, turn right -> positive yaw
+            float rawYaw = -std::atan2(fx, fy);
+            // Look up -> positive pitch, look down -> negative pitch (works in landscape VR)
+            float pitch = std::asin(std::clamp(fz, -1.0f, 1.0f));
+
             m_pose.yaw = wrapAngle(rawYaw - m_yawOffset);
+            m_pose.pitch = pitch;
+            m_pose.roll = 0.0f;
         } else if (event.type == ASENSOR_TYPE_ACCELEROMETER && motionJumpEnabled && isClassicLevel) {
             auto [qx, qy, qz, qw] = m_pose.quat;
             float ax = event.acceleration.x;

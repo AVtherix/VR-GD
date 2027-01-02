@@ -42,8 +42,7 @@ namespace {
                 return;
             }
 
-            // Wide landscape FOV so the screen never looks squished up close
-            float rayYaw = u_headAngles.x + warped.x * 1.05 + u_eyeOffset;
+            float rayYaw = u_headAngles.x + warped.x * 1.05;
             float rayPitch = u_headAngles.y + warped.y * 0.54;
 
             vec3 color = vec3(0.02, 0.02, 0.03);
@@ -67,9 +66,11 @@ namespace {
             }
 
             float dist = length(warped);
-            float dotRadius = 0.018 * u_reticleScale;
+            float dotRadius = 0.015 * u_reticleScale;
             if (dist <= dotRadius) {
                 color = vec3(1.0, 1.0, 1.0);
+            } else if (dist <= dotRadius + 0.008) {
+                color = vec3(0.05, 0.05, 0.05);
             }
 
             gl_FragColor = vec4(color, 1.0);
@@ -122,7 +123,7 @@ void StereoRenderer::ensureInitialized() {
 }
 
 void StereoRenderer::renderFrame(CCScene* scene) {
-    if (!scene || m_inRender) return;
+    if (!scene || m_inRender || !GazeInput::get().isVrEnabled()) return;
     m_inRender = true;
     ensureInitialized();
 
@@ -203,6 +204,10 @@ void StereoRenderer::renderFrame(CCScene* scene) {
             btnColors[i * 3 + 0] = b.active ? 0.16f : 0.35f;
             btnColors[i * 3 + 1] = b.active ? 0.78f : 0.35f;
             btnColors[i * 3 + 2] = b.active ? 0.32f : 0.38f;
+        } else if (b.id == "vr_toggle") {
+            btnColors[i * 3 + 0] = 0.86f;
+            btnColors[i * 3 + 1] = 0.22f;
+            btnColors[i * 3 + 2] = 0.24f;
         } else {
             btnColors[i * 3 + 0] = b.active ? 0.98f : 0.18f;
             btnColors[i * 3 + 1] = b.active ? 0.72f : 0.45f;
@@ -224,11 +229,11 @@ void StereoRenderer::renderFrame(CCScene* scene) {
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, kQuad);
 
     glViewport(0, 0, halfW, fullH);
-    glUniform1f(m_uEyeOffset, -0.025f);
+    glUniform1f(m_uEyeOffset, 0.0f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
     glViewport(halfW, 0, fullW - halfW, fullH);
-    glUniform1f(m_uEyeOffset, 0.025f);
+    glUniform1f(m_uEyeOffset, 0.0f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
     glBindBuffer(GL_ARRAY_BUFFER, prevArrayBuf);
